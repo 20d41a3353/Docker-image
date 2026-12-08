@@ -1,0 +1,142 @@
+name: Build and Split Spark Docker Image
+
+on:
+
+  workflow_dispatch:
+
+  push:
+
+    branches:
+
+      - main
+
+    paths:
+
+      - 'Dockerfile'
+
+      - 'requirements.txt'
+
+      - '.github/workflows/build-split-image.yml'
+
+    paths-ignore:
+
+      - 'docker-image-parts/**'
+
+permissions:
+
+  contents: write
+
+jobs:
+
+  build-and-split:
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      # 1. Checkout repository
+
+      - name: Checkout Repository
+
+        uses: actions/checkout@v4
+
+        with:
+
+          fetch-depth: 0
+
+      # 2. Install 7-Zip
+
+      - name: Install 7-Zip
+
+        run: |
+
+          sudo apt-get update
+
+          sudo apt-get install -y p7zip-full
+
+      # 3. Build Docker Image
+
+      - name: Build Spark Docker Image
+
+        run: |
+
+          docker build \
+
+            --pull \
+
+            -t pyspark-env:4.1.2 \
+
+            .
+
+      # 4. Export Docker Image
+
+      - name: Export Docker Image
+
+        run: |
+
+          mkdir -p docker-image-parts
+
+          docker save \
+
+            -o spark-image.tar \
+
+            pyspark-env:4.1.2
+
+          ls -lh spark-image.tar
+
+      # 5. Split Image into 20 MB Chunks
+
+      - name: Split Docker Image using 7-Zip
+
+        run: |
+
+          rm -f docker-image-parts/*
+
+          7z a \
+
+            -t7z \
+
+            -mx=0 \
+
+            -v20m \
+
+            docker-image-parts/spark-image.7z \
+
+            spark-image.tar
+
+          ls -lh docker-image-parts/
+
+      # 6. Cleanup temporary TAR
+
+      - name: Cleanup
+
+        run: |
+
+          rm -f spark-image.tar
+
+      # 7. Commit chunks into GitHub repository
+
+      - name: Push Image Chunks to GitHub
+
+        run: |
+
+          git config user.name "github-actions[bot]"
+
+          git config user.email \
+
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add docker-image-parts/
+
+          if git diff --cached --quiet; then
+
+            echo "No changes detected."
+
+          else
+
+            git commit -m "Update Spark Docker image chunks"
+
+            git push origin HEAD:${GITHUB_REF_NAME}
+
+          fi
+ 
