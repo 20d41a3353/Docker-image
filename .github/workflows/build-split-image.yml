@@ -1,104 +1,106 @@
+
 name: Build and Split Spark Docker Image
 
 on:
-
   workflow_dispatch:
 
   push:
-
     branches:
-
       - main
-
     paths:
-
       - 'Dockerfile'
-
       - 'requirements.txt'
-
       - '.github/workflows/build-split-image.yml'
 
 permissions:
-
   contents: write
 
 jobs:
-
   build-and-split:
-
     runs-on: ubuntu-latest
 
     steps:
 
+      # 1. Checkout Repository
       - name: Checkout Repository
-
         uses: actions/checkout@v4
-
         with:
-
           fetch-depth: 0
 
-      - name: Install 7-Zip
-
-        run: |
-
-          sudo apt-get update
-
-          sudo apt-get install -y p7zip-full
-
+      # 2. Build Docker Image
       - name: Build Spark Docker Image
-
         run: |
-
           docker build --pull -t pyspark-env:4.1.2 .
 
+      # 3. Export Docker Image as TAR
       - name: Export Docker Image
-
         run: |
-
-          mkdir -p docker-image-parts
-
           docker save -o spark-image.tar pyspark-env:4.1.2
 
+          echo "Docker image exported successfully"
+
+          ls -lh spark-image.tar
+
+      # 4. Split Docker Image into 20 MB Parts
       - name: Split Docker Image into 20 MB Parts
-
         run: |
+          mkdir -p docker-image-parts
 
-          rm -f docker-image-parts/*
+          # Remove previous chunks
+          find docker-image-parts -type f -delete
 
-          7z a -t7z -mx=0 -v20m \
+          # Split TAR into 20 MB chunks
+          split -b 20M \
+            -d \
+            -a 3 \
+            spark-image.tar \
+            docker-image-parts/spark-image.part.
 
-            docker-image-parts/spark-image.7z \
-
-            spark-image.tar
+          echo "Image splitting completed"
 
           ls -lh docker-image-parts/
 
-      - name: Cleanup
-
+      # 5. Generate SHA256 Checksum
+      - name: Generate Checksum
         run: |
+          sha256sum spark-image.tar > docker-image-parts/spark-image.tar.sha256
 
+          cat docker-image-parts/spark-image.tar.sha256
+
+      # 6. Remove Temporary TAR
+      - name: Cleanup
+        run: |
           rm -f spark-image.tar
 
+      # 7. Commit and Push Image Chunks
       - name: Push Image Chunks to GitHub
-
         run: |
 
           git config user.name "github-actions[bot]"
 
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add docker-image-parts/
+          git add -A docker-image-parts/
 
-          if ! git diff --cached --quiet; then
-
+          if git diff --cached --quiet; then
+            echo "No changes detected"
+          else
             git commit -m "Update Spark Docker image chunks"
 
             git push origin HEAD:${GITHUB_REF_NAME}
-
-          else
-
-            echo "No changes detected"
-
           fi
- 
+
+      # 8. Display Final Output
+      - name: Display Image Parts
+        run: |
+          echo "================================"
+          echo "SPARK DOCKER IMAGE BUILD SUCCESS"
+          echo "================================"
+
+          echo "Generated chunks:"
+
+          ls -lh docker-image-parts/
+
+          echo "Total chunks:"
+          find docker-image-parts -name 'spark-image.part.*' | wc -l
