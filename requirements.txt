@@ -20,9 +20,6 @@ confluent-kafka
 # Machine Learning
 scikit-learn
 pandas
-
-# Natural Language Processing (NLP)
-torch
-transformers
-spacy
-nltk
+numpy
+seaborn
+statsforecast
